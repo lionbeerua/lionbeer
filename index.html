@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="uk">
 <head>
@@ -312,6 +311,15 @@
     </div>
   </div>
 
+  <!-- SHOPPING LIST -->
+  <div class="page" id="page-shopping">
+    <div class="section-title">Закуп</div>
+    <button class="btn add-expense-btn" onclick="openShoppingModal()">+ Додати товар</button>
+    <div id="shoppingBanner"></div>
+    <div id="shoppingList"></div>
+    <button class="btn ghost small" style="margin-top:14px;" onclick="clearBoughtShopping()">Прибрати куплене</button>
+  </div>
+
   <!-- SETTINGS -->
   <div class="page" id="page-settings">
     <div class="section-title">Підключення Poster</div>
@@ -342,6 +350,7 @@
   <div class="tab" data-tab="products" onclick="openTab('products')"><span class="ic">🍺</span>Товари</div>
   <div class="tab" data-tab="exp" onclick="openTab('exp')"><span class="ic">💸</span>Витрати</div>
   <div class="tab" data-tab="breakeven" onclick="openTab('breakeven')"><span class="ic">🎯</span>Точка 0</div>
+  <div class="tab" data-tab="shopping" onclick="openTab('shopping')"><span class="ic">🛒</span>Закуп</div>
   <div class="tab" data-tab="settings" onclick="openTab('settings')"><span class="ic">⚙️</span>Налаштування</div>
 </div>
 
@@ -378,6 +387,46 @@
     <button class="btn" onclick="saveExpense()">Зберегти</button>
     <div id="mSaveStatus" style="text-align:center;font-size:13px;margin-top:8px;min-height:18px;"></div>
     <button class="btn ghost" style="margin-top:4px;" onclick="closeExpenseModal()">Скасувати</button>
+  </div>
+</div>
+
+<div class="modal-bg" id="shopModalBg">
+  <div class="modal">
+    <h3>Новий товар для закупу</h3>
+    <div class="field">
+      <label>Назва товару</label>
+      <input id="sName" placeholder="напр. Кальмар">
+    </div>
+    <div class="field">
+      <label>Місце закупівлі</label>
+      <select id="sPlaceSelect" onchange="document.getElementById('sPlaceNewWrap').style.display=this.value==='__new__'?'block':'none'">
+        <option value="">Не вказано</option>
+        <option value="__new__">+ Нове місце…</option>
+      </select>
+    </div>
+    <div class="field" id="sPlaceNewWrap" style="display:none;">
+      <label>Назва нового місця</label>
+      <input id="sPlaceNew" placeholder="напр. Ринок на Троєщині">
+    </div>
+    <div class="row2">
+      <div class="field">
+        <label>Кількість</label>
+        <input id="sQty" type="number" placeholder="1">
+      </div>
+      <div class="field">
+        <label>Одиниця</label>
+        <select id="sUnit">
+          <option>шт</option>
+          <option>кг</option>
+          <option>упаковка</option>
+          <option>л</option>
+          <option>пачка</option>
+        </select>
+      </div>
+    </div>
+    <button class="btn" onclick="saveShoppingItem()">Зберегти</button>
+    <div id="sSaveStatus" style="text-align:center;font-size:13px;margin-top:8px;min-height:18px;"></div>
+    <button class="btn ghost" style="margin-top:4px;" onclick="closeShoppingModal()">Скасувати</button>
   </div>
 </div>
 
@@ -451,9 +500,10 @@ async function testDataStore(){
 
 let state = {
   config:{foodcost:30, proxy:'https://lion-beer-proxy.lionbeer-ua.workers.dev'},
-  expenses:[], period:'today', customFrom:null, customTo:null, dashData:null
+  expenses:[], period:'today', customFrom:null, customTo:null, dashData:null,
+  shoppingList:[], shoppingPlaces:[]
 };
-const BUILD = 'v51';
+const BUILD = 'v52';
 
 async function loadState(){
   document.getElementById('buildLine').textContent = 'версія ' + BUILD;
@@ -508,6 +558,10 @@ function openTab(name){
   if(name==='breakeven' && !state.breakevenLoaded && state.config.proxy){
     state.breakevenLoaded = true;
     loadBreakeven();
+  }
+  if(name==='shopping' && !state.shoppingLoaded){
+    state.shoppingLoaded = true;
+    loadShoppingState();
   }
 }
 
@@ -1340,6 +1394,165 @@ async function loadBreakeven(){
   }
   btn.textContent = 'Оновити';
 }
+
+// ---------- SHOPPING LIST (Закуп) ----------
+async function loadShoppingState(){
+  try{
+    const list = await storeGet('shoppingList');
+    if(list) state.shoppingList = JSON.parse(list);
+  }catch(e){}
+  try{
+    const places = await storeGet('shoppingPlaces');
+    if(places) state.shoppingPlaces = JSON.parse(places);
+  }catch(e){}
+  renderShoppingList();
+}
+
+function fillPlaceSelect(){
+  const sel = document.getElementById('sPlaceSelect');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">Не вказано</option>';
+  (state.shoppingPlaces||[]).forEach(p=>{
+    const opt = document.createElement('option');
+    opt.value = p; opt.textContent = p;
+    sel.appendChild(opt);
+  });
+  const newOpt = document.createElement('option');
+  newOpt.value = '__new__'; newOpt.textContent = '+ Нове місце…';
+  sel.appendChild(newOpt);
+  sel.value = current && [...sel.options].some(o=>o.value===current) ? current : '';
+}
+
+function openShoppingModal(){
+  document.getElementById('shopModalBg').classList.add('show');
+  document.getElementById('sName').value = '';
+  document.getElementById('sQty').value = '';
+  document.getElementById('sUnit').value = 'шт';
+  document.getElementById('sPlaceNew').value = '';
+  document.getElementById('sPlaceNewWrap').style.display = 'none';
+  document.getElementById('sSaveStatus').innerHTML = '';
+  fillPlaceSelect();
+}
+function closeShoppingModal(){ document.getElementById('shopModalBg').classList.remove('show'); }
+
+async function saveShoppingItem(){
+  const statusEl = document.getElementById('sSaveStatus');
+  try{
+    const name = document.getElementById('sName').value.trim();
+    if(!name){ statusEl.innerHTML = '<span style="color:var(--red);">Вкажи назву товару</span>'; return; }
+    const qty = parseFloat(document.getElementById('sQty').value) || null;
+    const unit = document.getElementById('sUnit').value;
+    let place = document.getElementById('sPlaceSelect').value;
+    if(place === '__new__'){
+      place = document.getElementById('sPlaceNew').value.trim();
+    }
+
+    statusEl.innerHTML = '<span style="color:var(--muted);">Зберігаю…</span>';
+
+    const item = { id: Date.now(), name, place: place||null, qty, unit, bought: false };
+    const newList = state.shoppingList.concat([item]);
+
+    let newPlaces = state.shoppingPlaces || [];
+    if(place && !newPlaces.includes(place)) newPlaces = newPlaces.concat([place]);
+
+    const ok1 = await storeSet('shoppingList', JSON.stringify(newList));
+    const ok2 = await storeSet('shoppingPlaces', JSON.stringify(newPlaces));
+
+    if(ok1 && ok2){
+      state.shoppingList = newList;
+      state.shoppingPlaces = newPlaces;
+      statusEl.innerHTML = '<span style="color:var(--green);">✅ Збереглось</span>';
+      renderShoppingList();
+      setTimeout(closeShoppingModal, 600);
+    } else {
+      statusEl.innerHTML = '<span style="color:var(--red);">❌ Помилка збереження — спробуй ще раз</span>';
+    }
+  }catch(e){ statusEl.innerHTML = '<span style="color:var(--red);">❌ Помилка: '+escapeHtml(e.message)+'</span>'; }
+}
+
+async function toggleShoppingBought(id){
+  const newList = state.shoppingList.map(it => it.id===id ? Object.assign({}, it, {bought: !it.bought}) : it);
+  state.shoppingList = newList; // оновлюємо екран одразу, не чекаючи відповіді сервера
+  renderShoppingList();
+  await storeSet('shoppingList', JSON.stringify(newList));
+}
+
+async function deleteShoppingItem(id){
+  const newList = state.shoppingList.filter(it => it.id!==id);
+  state.shoppingList = newList;
+  renderShoppingList();
+  await storeSet('shoppingList', JSON.stringify(newList));
+}
+
+async function clearBoughtShopping(){
+  const newList = state.shoppingList.filter(it => !it.bought);
+  state.shoppingList = newList;
+  renderShoppingList();
+  await storeSet('shoppingList', JSON.stringify(newList));
+}
+
+function renderShoppingList(){
+  const el = document.getElementById('shoppingList');
+  if(!el) return;
+  if(!state.shoppingList || !state.shoppingList.length){
+    el.innerHTML = '<div class="empty">Список порожній. Додай перший товар.</div>';
+    return;
+  }
+  const groups = {};
+  const order = [];
+  state.shoppingList.forEach(it=>{
+    const g = it.place || 'Без місця';
+    if(!groups[g]){ groups[g]=[]; order.push(g); }
+    groups[g].push(it);
+  });
+
+  el.innerHTML = '';
+  order.forEach(place=>{
+    const header = document.createElement('div');
+    header.className = 'cat-section-title';
+    header.textContent = place;
+    el.appendChild(header);
+
+    groups[place].forEach(it=>{
+      const div = document.createElement('div');
+      div.className = 'exp-item';
+      const qtyLabel = it.qty!=null ? (it.qty + ' ' + it.unit) : '';
+      div.innerHTML =
+        '<div style="display:flex;align-items:center;gap:12px;flex:1;">' +
+          '<div onclick="toggleShoppingBought('+it.id+')" style="width:24px;height:24px;border-radius:7px;border:2px solid '+(it.bought?'var(--green)':'var(--border)')+';background:'+(it.bought?'var(--green)':'transparent')+';flex-shrink:0;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#0A0A0A;font-weight:800;">'+(it.bought?'✓':'')+'</div>' +
+          '<div style="'+(it.bought?'opacity:0.5;text-decoration:line-through;':'')+'"><div class="name">'+escapeHtml(it.name)+'</div><div class="tag">'+escapeHtml(qtyLabel)+'</div></div>' +
+        '</div>' +
+        '<div class="del" onclick="deleteShoppingItem('+it.id+')">✕</div>';
+      el.appendChild(div);
+    });
+  });
+}
+
+// синхронізація між пристроями, як і для витрат — злиття за id, не заміна
+async function syncSharedShopping(){
+  try{
+    const raw = await storeGet('shoppingList');
+    if(raw){
+      const remote = JSON.parse(raw);
+      const byId = {};
+      remote.forEach(x=>{ byId[x.id]=x; });
+      state.shoppingList.forEach(x=>{ byId[x.id]=x; });
+      const merged = Object.values(byId).sort((a,b)=>a.id-b.id);
+      if(JSON.stringify(merged) !== JSON.stringify(state.shoppingList)){
+        state.shoppingList = merged;
+        renderShoppingList();
+      }
+      if(merged.length !== remote.length) storeSet('shoppingList', JSON.stringify(merged));
+    }
+    const rawPlaces = await storeGet('shoppingPlaces');
+    if(rawPlaces){
+      const remotePlaces = JSON.parse(rawPlaces);
+      const merged = [...new Set([...(state.shoppingPlaces||[]), ...remotePlaces])];
+      if(JSON.stringify(merged) !== JSON.stringify(state.shoppingPlaces)) state.shoppingPlaces = merged;
+    }
+  }catch(err){ /* тиха повторна спроба наступного разу */ }
+}
+setInterval(syncSharedShopping, 15000);
 
 function fmtMoney(v){ return Math.round(v).toLocaleString('uk-UA') + ' ₴'; }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
