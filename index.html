@@ -224,7 +224,7 @@
       <div class="card"><div class="k">Чеків</div><div class="v" id="checksVal">—</div></div>
       <div class="card"><div class="k">Середній чек</div><div class="v" id="avgCheckVal">—</div></div>
       <div class="card"><div class="k">Собівартість</div><div class="v" id="cogsVal">—</div></div>
-      <div class="card"><div class="k">Витрати</div><div class="v orange" id="expVal">—</div></div>
+      <div class="card"><div class="k">Витрати</div><div class="v orange" id="expVal">—</div><div id="expSub" style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.4"></div></div>
     </div>
     <div class="banner">Звір із власною статистикою Poster (розділ "Статистика продажів") — виторг, прибуток і чеки мають збігатись з точністю до копійки. Якщо ні — скажи, і я знайду розбіжність.</div>
 
@@ -995,11 +995,11 @@ function renderExpenses(){
   });
 }
 
-function sumExpenses(from, to){
+function sumExpenses(from, to, split){
   // нормалізуємо до локальної півночі, щоб час доби не збивав підрахунок днів
   const f = new Date(from.getFullYear(), from.getMonth(), from.getDate());
   const t = new Date(to.getFullYear(), to.getMonth(), to.getDate());
-  let total = 0;
+  let total = 0, rec = 0, one = 0;
   state.expenses.forEach(e=>{
     const amt = parseFloat(e.amount) || 0;
     if(e.recurring){
@@ -1011,15 +1011,15 @@ function sumExpenses(from, to){
         const ms = new Date(y, m, 1), me = new Date(y, m, dim);
         const s0 = f > ms ? f : ms, e0 = t < me ? t : me;
         const d = Math.round((e0 - s0)/86400000) + 1;
-        if(d > 0) total += amt * (d / dim);
+        if(d > 0){ total += amt * (d / dim); rec += amt * (d / dim); }
         m++; if(m > 11){ m = 0; y++; }
       }
     } else if(e.date){
       const d = parseLocalDate(e.date);
-      if(d && d>=f && d<=t) total += amt;
+      if(d && d>=f && d<=t){ total += amt; one += amt; }
     }
   });
-  return total;
+  return split ? {total, rec, one} : total;
 }
 
 function expensesForPeriod(){
@@ -1317,6 +1317,10 @@ function computeAndRender(){
   document.getElementById('avgCheckVal').textContent = avgCheck!=null ? fmtMoney(avgCheck) : '—';
   document.getElementById('cogsVal').textContent = state.dashData ? fmtMoney(cogs) : '—';
   document.getElementById('expVal').textContent = fmtMoney(expenses);
+  try{
+    const pr = getPeriodRange(); const sp = sumExpenses(pr.from, pr.to, true);
+    document.getElementById('expSub').innerHTML = 'щомісячні (частка за ці дні): '+fmtMoney(sp.rec)+'<br>разові: '+fmtMoney(sp.one);
+  }catch(e){}
 
   const npEl = document.getElementById('netProfitVal');
   npEl.textContent = state.dashData ? fmtMoney(net) : '—';
