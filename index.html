@@ -224,7 +224,7 @@
       <div class="card"><div class="k">Чеків</div><div class="v" id="checksVal">—</div></div>
       <div class="card"><div class="k">Середній чек</div><div class="v" id="avgCheckVal">—</div></div>
       <div class="card"><div class="k">Собівартість</div><div class="v" id="cogsVal">—</div></div>
-      <div class="card"><div class="k">Витрати</div><div class="v orange" id="expVal">—</div><div id="expSub" style="font-size:11px;color:var(--muted);margin-top:6px;line-height:1.4"></div></div>
+      <div class="card"><div class="k">Витрати</div><div class="v orange" id="expVal">—</div></div>
     </div>
     <div class="banner">Звір із власною статистикою Poster (розділ "Статистика продажів") — виторг, прибуток і чеки мають збігатись з точністю до копійки. Якщо ні — скажи, і я знайду розбіжність.</div>
 
@@ -1024,6 +1024,11 @@ function sumExpenses(from, to, split){
 
 function expensesForPeriod(){
   const {from,to} = getPeriodRange();
+  const p = state.period;
+  if(p!=='today' && p!=='yesterday' && p!=='week' && !(p==='custom' && state.customFrom && state.customTo)){
+    // "Цей місяць": витрати за ВЕСЬ місяць (щомісячні повністю + усі разові місяця)
+    return sumExpenses(from, new Date(from.getFullYear(), from.getMonth()+1, 0));
+  }
   return sumExpenses(from,to);
 }
 
@@ -1317,10 +1322,6 @@ function computeAndRender(){
   document.getElementById('avgCheckVal').textContent = avgCheck!=null ? fmtMoney(avgCheck) : '—';
   document.getElementById('cogsVal').textContent = state.dashData ? fmtMoney(cogs) : '—';
   document.getElementById('expVal').textContent = fmtMoney(expenses);
-  try{
-    const pr = getPeriodRange(); const sp = sumExpenses(pr.from, pr.to, true);
-    document.getElementById('expSub').innerHTML = 'щомісячні (частка за ці дні): '+fmtMoney(sp.rec)+'<br>разові: '+fmtMoney(sp.one);
-  }catch(e){}
 
   const npEl = document.getElementById('netProfitVal');
   npEl.textContent = state.dashData ? fmtMoney(net) : '—';
