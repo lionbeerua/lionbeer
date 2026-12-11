@@ -655,7 +655,7 @@ function fmtDateDash(d){
   const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), day=String(d.getDate()).padStart(2,'0');
   return y+'-'+m+'-'+day;
 }
-function daysInPeriod(from,to){ return Math.max(1, Math.round((to-from)/86400000)+1); }
+function daysInPeriod(from,to){ const a=new Date(from.getFullYear(),from.getMonth(),from.getDate()), b=new Date(to.getFullYear(),to.getMonth(),to.getDate()); return Math.max(1, Math.round((b-a)/86400000)+1); }
 function daysInMonth(d){ return new Date(d.getFullYear(), d.getMonth()+1, 0).getDate(); }
 
 // ---------- POSTER API ----------
@@ -996,15 +996,27 @@ function renderExpenses(){
 }
 
 function sumExpenses(from, to){
-  const days = daysInPeriod(from,to);
+  // нормалізуємо до локальної півночі, щоб час доби не збивав підрахунок днів
+  const f = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  const t = new Date(to.getFullYear(), to.getMonth(), to.getDate());
   let total = 0;
   state.expenses.forEach(e=>{
+    const amt = parseFloat(e.amount) || 0;
     if(e.recurring){
-      const dim = daysInMonth(from);
-      total += (e.amount / dim) * days;
+      // щомісячна витрата: за кожен календарний місяць періоду беремо частку днів цього місяця.
+      // Повний місяць = повна сума (оренда, зарплата тощо не "розтягуються" на частину місяця)
+      let y = f.getFullYear(), m = f.getMonth();
+      while(y < t.getFullYear() || (y === t.getFullYear() && m <= t.getMonth())){
+        const dim = new Date(y, m+1, 0).getDate();
+        const ms = new Date(y, m, 1), me = new Date(y, m, dim);
+        const s0 = f > ms ? f : ms, e0 = t < me ? t : me;
+        const d = Math.round((e0 - s0)/86400000) + 1;
+        if(d > 0) total += amt * (d / dim);
+        m++; if(m > 11){ m = 0; y++; }
+      }
     } else if(e.date){
       const d = parseLocalDate(e.date);
-      if(d && d>=new Date(from.toDateString()) && d<=new Date(to.toDateString())) total += e.amount;
+      if(d && d>=f && d<=t) total += amt;
     }
   });
   return total;
@@ -1025,7 +1037,7 @@ function getExpensesPeriodRange(){
   else if(period==='custom' && state.expensesCustomFrom && state.expensesCustomTo){
     from = new Date(state.expensesCustomFrom); to = new Date(state.expensesCustomTo);
   }
-  else { from = new Date(now.getFullYear(), now.getMonth(), 1); to = new Date(now); } // month
+  else { from = new Date(now.getFullYear(), now.getMonth(), 1); to = new Date(now.getFullYear(), now.getMonth()+1, 0); } // month: весь місяць
   return {from, to};
 }
 
